@@ -61,6 +61,11 @@ public abstract class WeaviateConnection extends Task implements WeaviateConnect
 
     // Replace with client.collections.createFromJson once client6 ships it (weaviate/java-client#598).
     protected String restPost(RunContext runContext, String path, String json) throws IllegalVariableEvaluationException, HttpClientException, IOException {
+        return restPost(runContext, renderProxy(runContext), path, json);
+    }
+
+    // Lets a task that also calls connect() render the proxy once per run.
+    protected String restPost(RunContext runContext, Optional<ProxySettings> rProxy, String path, String json) throws IllegalVariableEvaluationException, HttpClientException, IOException {
         var endpoint = Endpoint.parse(
             runContext.render(url),
             runContext.render(grpcHost).as(String.class).orElse(null),
@@ -77,7 +82,7 @@ public abstract class WeaviateConnection extends Task implements WeaviateConnect
         }
 
         var configuration = HttpConfiguration.builder().allowFailed(Property.ofValue(true));
-        if (renderProxy(runContext).isPresent()) {
+        if (rProxy.isPresent()) {
             configuration.proxy(proxy);
         }
         runContext.render(requestTimeout).as(Duration.class).ifPresent(timeout -> configuration.timeout(
@@ -101,6 +106,10 @@ public abstract class WeaviateConnection extends Task implements WeaviateConnect
 
     // The client holds a gRPC channel, so callers must close it.
     protected WeaviateClient connect(RunContext runContext) throws IllegalVariableEvaluationException {
+        return connect(runContext, renderProxy(runContext));
+    }
+
+    protected WeaviateClient connect(RunContext runContext, Optional<ProxySettings> proxySettings) throws IllegalVariableEvaluationException {
         var endpoint = Endpoint.parse(
             runContext.render(url),
             runContext.render(grpcHost).as(String.class).orElse(null),
@@ -111,7 +120,7 @@ public abstract class WeaviateConnection extends Task implements WeaviateConnect
         var timeoutSeconds = runContext.render(requestTimeout).as(Duration.class)
             .map(d -> (int) Math.max(1, d.toSeconds()))
             .orElse(null);
-        var rProxy = renderProxy(runContext).orElse(null);
+        var rProxy = proxySettings.orElse(null);
         var clientProxy = rProxy == null ? null : toClientProxy(rProxy);
 
         try {
@@ -163,7 +172,7 @@ public abstract class WeaviateConnection extends Task implements WeaviateConnect
                 throw e;
             }
             var hint = rProxy.username() == null ? ""
-                : " The REST client only reads proxy credentials from the worker JVM flags -Dhttp.proxyHost, -Dhttp.proxyPort, -Dhttp.proxyUser and -Dhttp.proxyPassword (use the https.* flags for https); check that they match the task `proxy`.";
+                : " The proxy most likely answered 407 Proxy Authentication Required: the REST client only reads proxy credentials from the worker JVM flags -Dhttp.proxyHost, -Dhttp.proxyPort, -Dhttp.proxyUser and -Dhttp.proxyPassword, which must match the task `proxy`.";
             throw new IllegalStateException("Could not connect to Weaviate through the proxy " + rProxy.host() + ":" + rProxy.port() + ": " + e.getMessage() + "." + hint, e);
         }
     }
@@ -180,29 +189,29 @@ public abstract class WeaviateConnection extends Task implements WeaviateConnect
         if (proxy == null) {
             return Optional.empty();
         }
-        var type = runContext.render(proxy.getType()).as(Proxy.Type.class).orElse(Proxy.Type.DIRECT);
-        var address = runContext.render(proxy.getAddress()).as(String.class).orElse(null);
-        if (address == null || address.isBlank()) {
+        var rType = runContext.render(proxy.getType()).as(Proxy.Type.class).orElse(Proxy.Type.DIRECT);
+        var rAddress = runContext.render(proxy.getAddress()).as(String.class).orElse(null);
+        if (rAddress == null || rAddress.isBlank()) {
             return Optional.empty();
         }
-        if (type == Proxy.Type.DIRECT) {
+        if (rType == Proxy.Type.DIRECT) {
             // Core defaults `type` to DIRECT, so a proxy without `type: HTTP` would silently be ignored.
             runContext.logger().warn("`proxy.address` is ignored because `proxy.type` is DIRECT (the default). Set `proxy.type` to HTTP to use the proxy.");
             return Optional.empty();
         }
-        if (type == Proxy.Type.SOCKS) {
+        if (rType == Proxy.Type.SOCKS) {
             throw new IllegalArgumentException("Weaviate only supports HTTP proxies: gRPC uses HTTP CONNECT. Set `proxy.type` to HTTP.");
         }
-        var port = runContext.render(proxy.getPort()).as(Integer.class).orElse(null);
-        if (port == null || port < 1 || port > 65535) {
-            throw new IllegalArgumentException("`proxy.port` must be between 1 and 65535, got " + port + ".");
+        var rPort = runContext.render(proxy.getPort()).as(Integer.class).orElse(null);
+        if (rPort == null || rPort < 1 || rPort > 65535) {
+            throw new IllegalArgumentException("`proxy.port` must be between 1 and 65535, got " + rPort + ".");
         }
-        var username = runContext.render(proxy.getUsername()).as(String.class).filter(v -> !v.isEmpty()).orElse(null);
-        var password = runContext.render(proxy.getPassword()).as(String.class).filter(v -> !v.isEmpty()).orElse(null);
-        if ((username == null) != (password == null)) {
+        var rUsername = runContext.render(proxy.getUsername()).as(String.class).filter(v -> !v.isEmpty()).orElse(null);
+        var rPassword = runContext.render(proxy.getPassword()).as(String.class).filter(v -> !v.isEmpty()).orElse(null);
+        if ((rUsername == null) != (rPassword == null)) {
             throw new IllegalArgumentException("`proxy.username` and `proxy.password` must be set together.");
         }
-        return Optional.of(new ProxySettings(address.trim(), port, username, password));
+        return Optional.of(new ProxySettings(rAddress.trim(), rPort, rUsername, rPassword));
     }
 
     // The only use of client6's internal Proxy record.

@@ -385,13 +385,14 @@ public class SchemaCreate extends WeaviateConnection implements RunnableTask<Sch
             throw new IllegalArgumentException("`multiTenancy.tenants` needs `multiTenancyConfig: {enabled: true}` in the definition.");
         }
 
-        try (WeaviateClient client = connect(runContext)) {
+        var rProxy = renderProxy(runContext);
+        try (WeaviateClient client = connect(runContext, rProxy)) {
             var existed = client.collections.exists(rClassName);
             if (existed && !runContext.render(skipIfExists).as(Boolean.class).orElse(false)) {
                 throw new IllegalStateException("Collection '" + rClassName + "' already exists; set `skipIfExists: true` to reuse it.");
             }
             if (!existed) {
-                restPost(runContext, "/v1/schema", JacksonMapper.ofJson().writeValueAsString(document));
+                restPost(runContext, rProxy, "/v1/schema", JacksonMapper.ofJson().writeValueAsString(document));
                 runContext.logger().info("Created collection '{}' from its JSON definition", rClassName);
             } else {
                 runContext.logger().info("Collection '{}' already exists, skipping", rClassName);

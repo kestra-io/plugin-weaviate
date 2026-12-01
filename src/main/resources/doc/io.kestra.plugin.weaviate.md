@@ -13,6 +13,8 @@ Queries and batch inserts use gRPC, so the gRPC port must be reachable from the 
 
 Pass extra headers with `headers`, for example vectorizer API keys such as `X-OpenAI-Api-Key`. They are sent on both REST and gRPC calls.
 
+To reach Weaviate through an HTTP proxy, set `proxy` with `type: HTTP`, `address` and `port`, plus `username` and `password` if it requires authentication. `type` defaults to `DIRECT`, which ignores the proxy, so `type: HTTP` is required. SOCKS proxies are not supported. The proxy applies to REST and gRPC, but the Weaviate client's REST transport only reads proxy credentials from the worker JVM flags, so with an authenticated proxy also start the worker with `-Dhttp.proxyHost`, `-Dhttp.proxyPort`, `-Dhttp.proxyUser` and `-Dhttp.proxyPassword` matching the task `proxy`. Without them the proxy answers 407 Proxy Authentication Required and the task fails.
+
 ## Tasks
 
 `SchemaCreate` creates a collection. Set `className`, `fields` as a map of property name to Weaviate data type (`text`, `int`, `number`, `boolean`, `date`, `uuid`, their `[]` array forms, `blob`, `geoCoordinates`, `phoneNumber`), and optionally a `vectorizer`. To configure a property, give a map with `type` and any of the following, as in the example below:

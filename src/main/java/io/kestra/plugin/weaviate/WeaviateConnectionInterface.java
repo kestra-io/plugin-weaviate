@@ -72,7 +72,7 @@ public interface WeaviateConnectionInterface {
             gRPC and the schema creation call send the `username` and `password` to the proxy.
             The Weaviate REST client cannot take per-task proxy credentials: behind a proxy that requires authentication,
             also start the worker JVM with `-Dhttp.proxyHost`, `-Dhttp.proxyPort`, `-Dhttp.proxyUser` and `-Dhttp.proxyPassword`
-            (`https.*` for an https Weaviate), matching this `proxy`. Without them, the connection fails with 407.
+            matching this `proxy`. Without them, the connection fails, typically because the proxy answers 407 Proxy Authentication Required.
             Without `proxy`, the REST client follows the JVM proxy flags and gRPC goes direct or follows the JVM route."""
     )
     @PluginProperty(group = "connection")
