@@ -72,6 +72,29 @@ import reactor.core.publisher.Flux;
                 """
         ),
         @Example(
+            title = "Query through an HTTP proxy that requires authentication. The worker JVM also needs the `-Dhttp.proxyHost`, `-Dhttp.proxyPort`, `-Dhttp.proxyUser` and `-Dhttp.proxyPassword` flags for the REST calls.",
+            full = true,
+            code = """
+                id: weaviate_proxy
+                namespace: company.team
+
+                tasks:
+                  - id: fetch
+                    type: io.kestra.plugin.weaviate.Query
+                    url: https://demo-cluster-id.weaviate.cloud
+                    apiKey: "{{ secret('WEAVIATE_API_KEY') }}"
+                    proxy:
+                      type: HTTP
+                      address: proxy.example.com
+                      port: 3128
+                      username: "{{ secret('PROXY_USERNAME') }}"
+                      password: "{{ secret('PROXY_PASSWORD') }}"
+                    className: Question
+                    fetchType: FETCH
+                    limit: 5
+                """
+        ),
+        @Example(
             title = "Keyword (BM25) search, boosting matches in the question property.",
             full = true,
             code = """

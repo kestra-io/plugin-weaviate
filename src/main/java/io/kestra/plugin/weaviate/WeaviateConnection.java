@@ -2,10 +2,12 @@ package io.kestra.plugin.weaviate;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.Proxy;
 import java.net.URI;
 import java.time.Duration;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Properties;
 import java.util.TreeMap;
 
@@ -14,6 +16,7 @@ import io.kestra.core.http.HttpRequest;
 import io.kestra.core.http.client.HttpClient;
 import io.kestra.core.http.client.HttpClientException;
 import io.kestra.core.http.client.configurations.HttpConfiguration;
+import io.kestra.core.http.client.configurations.ProxyConfiguration;
 import io.kestra.core.http.client.configurations.TimeoutConfiguration;
 import io.kestra.core.models.property.Property;
 import io.kestra.core.models.tasks.Task;
@@ -50,6 +53,10 @@ public abstract class WeaviateConnection extends Task implements WeaviateConnect
     @ToString.Exclude
     private Property<Map<String, String>> headers;
 
+    // Credentials are not part of the task toString.
+    @ToString.Exclude
+    private ProxyConfiguration proxy;
+
     static final int MAX_ERROR_BODY_CHARS = 2048;
 
     // Replace with client.collections.createFromJson once client6 ships it (weaviate/java-client#598).
@@ -70,6 +77,9 @@ public abstract class WeaviateConnection extends Task implements WeaviateConnect
         }
 
         var configuration = HttpConfiguration.builder().allowFailed(Property.ofValue(true));
+        if (renderProxy(runContext).isPresent()) {
+            configuration.proxy(proxy);
+        }
         runContext.render(requestTimeout).as(Duration.class).ifPresent(timeout -> configuration.timeout(
             TimeoutConfiguration.builder().connectTimeout(Property.ofValue(timeout)).readIdleTimeout(Property.ofValue(timeout)).build()
         ));
@@ -101,6 +111,8 @@ public abstract class WeaviateConnection extends Task implements WeaviateConnect
         var timeoutSeconds = runContext.render(requestTimeout).as(Duration.class)
             .map(d -> (int) Math.max(1, d.toSeconds()))
             .orElse(null);
+        var rProxy = renderProxy(runContext).orElse(null);
+        var clientProxy = rProxy == null ? null : toClientProxy(rProxy);
 
         try {
             if (endpoint.cloud()) {
@@ -112,6 +124,9 @@ public abstract class WeaviateConnection extends Task implements WeaviateConnect
                     c.setHeaders(rHeaders);
                     if (timeoutSeconds != null) {
                         c.timeout(timeoutSeconds);
+                    }
+                    if (clientProxy != null) {
+                        c.proxy(clientProxy);
                     }
                     return c;
                 });
@@ -132,6 +147,9 @@ public abstract class WeaviateConnection extends Task implements WeaviateConnect
                 if (timeoutSeconds != null) {
                     c.timeout(timeoutSeconds);
                 }
+                if (clientProxy != null) {
+                    c.proxy(clientProxy);
+                }
                 return c;
             });
         } catch (WeaviateUnsupportedVersionException e) {
@@ -140,7 +158,56 @@ public abstract class WeaviateConnection extends Task implements WeaviateConnect
                     "use a plugin-weaviate version built on the v5 client for older servers.",
                 e
             );
+        } catch (RuntimeException e) {
+            if (rProxy == null || e instanceof IllegalArgumentException) {
+                throw e;
+            }
+            var hint = rProxy.username() == null ? ""
+                : " The REST client only reads proxy credentials from the worker JVM flags -Dhttp.proxyHost, -Dhttp.proxyPort, -Dhttp.proxyUser and -Dhttp.proxyPassword (use the https.* flags for https); check that they match the task `proxy`.";
+            throw new IllegalStateException("Could not connect to Weaviate through the proxy " + rProxy.host() + ":" + rProxy.port() + ": " + e.getMessage() + "." + hint, e);
         }
+    }
+
+    // Keeps the proxy credentials out of toString and logs.
+    record ProxySettings(String host, int port, String username, String password) {
+        @Override
+        public String toString() {
+            return host + ":" + port;
+        }
+    }
+
+    Optional<ProxySettings> renderProxy(RunContext runContext) throws IllegalVariableEvaluationException {
+        if (proxy == null) {
+            return Optional.empty();
+        }
+        var type = runContext.render(proxy.getType()).as(Proxy.Type.class).orElse(Proxy.Type.DIRECT);
+        var address = runContext.render(proxy.getAddress()).as(String.class).orElse(null);
+        if (address == null || address.isBlank()) {
+            return Optional.empty();
+        }
+        if (type == Proxy.Type.DIRECT) {
+            // Core defaults `type` to DIRECT, so a proxy without `type: HTTP` would silently be ignored.
+            runContext.logger().warn("`proxy.address` is ignored because `proxy.type` is DIRECT (the default). Set `proxy.type` to HTTP to use the proxy.");
+            return Optional.empty();
+        }
+        if (type == Proxy.Type.SOCKS) {
+            throw new IllegalArgumentException("Weaviate only supports HTTP proxies: gRPC uses HTTP CONNECT. Set `proxy.type` to HTTP.");
+        }
+        var port = runContext.render(proxy.getPort()).as(Integer.class).orElse(null);
+        if (port == null || port < 1 || port > 65535) {
+            throw new IllegalArgumentException("`proxy.port` must be between 1 and 65535, got " + port + ".");
+        }
+        var username = runContext.render(proxy.getUsername()).as(String.class).filter(v -> !v.isEmpty()).orElse(null);
+        var password = runContext.render(proxy.getPassword()).as(String.class).filter(v -> !v.isEmpty()).orElse(null);
+        if ((username == null) != (password == null)) {
+            throw new IllegalArgumentException("`proxy.username` and `proxy.password` must be set together.");
+        }
+        return Optional.of(new ProxySettings(address.trim(), port, username, password));
+    }
+
+    // The only use of client6's internal Proxy record.
+    static io.weaviate.client6.v1.internal.Proxy toClientProxy(ProxySettings settings) {
+        return new io.weaviate.client6.v1.internal.Proxy("http", settings.host(), settings.port(), settings.username(), settings.password());
     }
 
     // User headers override the integration header, matched case-insensitively.
