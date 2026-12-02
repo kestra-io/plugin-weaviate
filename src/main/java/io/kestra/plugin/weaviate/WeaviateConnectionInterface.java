@@ -3,6 +3,7 @@ package io.kestra.plugin.weaviate;
 import java.time.Duration;
 import java.util.Map;
 
+import io.kestra.core.http.client.configurations.ProxyConfiguration;
 import io.kestra.core.models.annotations.PluginProperty;
 import io.kestra.core.models.property.Property;
 
@@ -62,4 +63,18 @@ public interface WeaviateConnectionInterface {
     )
     @PluginProperty(group = "advanced")
     Property<Map<String, String>> getHeaders();
+
+    @Schema(
+        title = "Route Weaviate traffic through an HTTP proxy",
+        description = """
+            Optional HTTP proxy (`type: HTTP`, `address`, `port`, and optionally `username` and `password`) used for REST and gRPC calls.
+            `type` defaults to DIRECT, which disables the proxy, so set `type: HTTP`. `type: SOCKS` is rejected because gRPC uses HTTP CONNECT.
+            gRPC and the schema creation call send the `username` and `password` to the proxy.
+            The Weaviate REST client cannot take per-task proxy credentials: behind a proxy that requires authentication,
+            also start the worker JVM with `-Dhttp.proxyHost`, `-Dhttp.proxyPort`, `-Dhttp.proxyUser` and `-Dhttp.proxyPassword`
+            matching this `proxy`. Without them, the connection fails, typically because the proxy answers 407 Proxy Authentication Required.
+            Without `proxy`, the REST client follows the JVM proxy flags and gRPC goes direct or follows the JVM route."""
+    )
+    @PluginProperty(group = "connection")
+    ProxyConfiguration getProxy();
 }
