@@ -53,7 +53,6 @@ public abstract class WeaviateConnection extends Task implements WeaviateConnect
     @ToString.Exclude
     private Property<Map<String, String>> headers;
 
-    // Credentials are not part of the task toString.
     @ToString.Exclude
     private ProxyConfiguration proxy;
 
@@ -177,7 +176,6 @@ public abstract class WeaviateConnection extends Task implements WeaviateConnect
         }
     }
 
-    // Keeps the proxy credentials out of toString and logs.
     record ProxySettings(String host, int port, String username, String password) {
         @Override
         public String toString() {

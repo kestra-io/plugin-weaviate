@@ -101,9 +101,9 @@ class ProxyTest extends WeaviateTest {
 
         runAllTasks(config(false));
 
-        assertThat(proxy.log, hasItem(startsWith("POST http://localhost:51525/v1/schema")));
+        assertThat(proxy.log, hasItem(startsWith("POST " + URL + "/v1/schema")));
         assertThat(proxy.log, hasItem("CONNECT localhost:" + GRPC_PORT + " authorized=true"));
-        assertThat(proxy.log.stream().filter(l -> l.startsWith("GET http://localhost:51525/")).count(), greaterThan(0L));
+        assertThat(proxy.log.stream().filter(l -> l.startsWith("GET " + URL + "/")).count(), greaterThan(0L));
     }
 
     @Test
@@ -114,9 +114,9 @@ class ProxyTest extends WeaviateTest {
         runAllTasks(config(true));
 
         // Both client6 REST (JVM flags) and restPost and gRPC (task proxy) were let through.
-        assertThat(proxy.log, hasItem(startsWith("GET http://localhost:51525/")));
+        assertThat(proxy.log, hasItem(startsWith("GET " + URL + "/")));
         assertThat(proxy.log.stream().filter(l -> l.startsWith("GET ") && l.endsWith("authorized=true")).count(), greaterThan(0L));
-        assertThat(proxy.log, hasItem("POST http://localhost:51525/v1/schema/ authorized=true"));
+        assertThat(proxy.log, hasItem("POST " + URL + "/v1/schema/ authorized=true"));
         assertThat(proxy.log, hasItem("CONNECT localhost:" + GRPC_PORT + " authorized=true"));
     }
 
