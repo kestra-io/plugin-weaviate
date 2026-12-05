@@ -38,6 +38,8 @@ Classpath notes:
 - `io.kestra.plugin.weaviate.BatchCreate`
 - `io.kestra.plugin.weaviate.Delete`
 - `io.kestra.plugin.weaviate.Query`
+- `io.kestra.plugin.weaviate.ReferenceCreate`
+- `io.kestra.plugin.weaviate.Update`
 - `io.kestra.plugin.weaviate.SchemaCreate`
 
 Shared helpers:

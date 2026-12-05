@@ -45,8 +45,21 @@ To reach Weaviate through an HTTP proxy, set `proxy` with `type: HTTP`, `address
 | `HYBRID` | blends keyword and vector search on `query`; `alpha` sets the balance, `vector` is optional |
 | `NEAR_TEXT` | vector search on `query`, vectorized by the collection's vectorizer |
 | `NEAR_VECTOR` | vector search on `vector` |
+| `NEAR_OBJECT` | objects similar to `objectId`, leaving that one out |
 
-Each result row is `{uuid, properties, metadata, vector?, vectors?}`. Request metadata such as `DISTANCE` or `SCORE` with `returnMetadata`, and vectors with `includeVector` (add `targetVector` to return only that named vector, with any `searchType`). Control result handling with `fetchType` (default `STORE`).
+Each result row is `{uuid, properties, metadata, vector?, vectors?, references?}`. Request metadata such as `DISTANCE` or `SCORE` with `returnMetadata`, and vectors with `includeVector` (add `targetVector` to return only that named vector, with any `searchType`). Request referenced objects with `returnReferences`; each is a row too. Control result handling with `fetchType` (default `STORE`).
+
+These options narrow or order the results:
+
+- `sort`: orders `FETCH_OBJECTS` results by one or more properties.
+- `fetchAll`: returns every object in the collection, past the server's result limit, for `FETCH_OBJECTS` without filters. With `fetchType: STORE`, rows go to the file as they arrive.
+- `autolimit`: leaves out weak matches, by stopping after that many big jumps in score.
+- `fusionType`: how `HYBRID` combines keyword and vector scores.
+- `rerank`: reorders `NEAR_TEXT`, `NEAR_VECTOR` and `NEAR_OBJECT` results with the collection's reranker module.
+
+`Update` changes some properties of one object and keeps the others.
+
+`ReferenceCreate` links an object to others through a reference property, which the collection must define (see [Collections from JSON](#collections-from-json)).
 
 `Delete` removes objects from a collection: set `objectId` to delete one object, or filters to delete every match. Deleting all objects requires `deleteAll: true`. The task fails if Weaviate rejects any deletion, unless `failOnError` is false.
 
@@ -73,6 +86,23 @@ Special properties:
 - `_id`: the object UUID.
 - `_creationTimeUnix`, `_lastUpdateTimeUnix`: object timestamps. These need `invertedIndex.indexTimestamps`.
 - `len(name)`: the length of a text or array property. This needs `invertedIndex.indexPropertyLength`.
+
+## Boost and diversity
+
+`Query.boost` moves results up without removing the others, for every `searchType` except `FETCH_OBJECTS`. `weight` sets how much it counts, and `conditions` what to boost by:
+
+| `type` | Favors | Settings |
+|---|---|---|
+| `TIME_DECAY` | dates close to `origin` (default `now`) | `property`, `scale` such as `30d` |
+| `NUMERIC_DECAY` | numbers close to `origin` | `property`, `origin`, `scale` |
+| `PROPERTY_VALUE` | higher numbers | `property`, `modifier` (`LOG1P` or `SQRT`) |
+| `FILTER` | objects that match `filter` | `filter` |
+
+`Query.diversity` picks varied results with MMR, for `HYBRID`, `NEAR_TEXT`, `NEAR_VECTOR` and `NEAR_OBJECT`. It chooses `diversity.limit` results out of the task's `limit` closest ones, so set `limit` higher.
+
+Both need a recent server: Weaviate 1.38 for `boost` and for `diversity` with `HYBRID`, and 1.37 for `diversity` with the others. Older servers ignore them.
+
+To learn more, see the Weaviate docs on [boost](https://docs.weaviate.io/weaviate/search/boost) and [diversity](https://docs.weaviate.io/weaviate/search/similarity).
 
 ## Batching
 

@@ -12,7 +12,7 @@ services:
       AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED: 'true'
       PERSISTENCE_DATA_PATH: '/var/lib/weaviate'
       DEFAULT_VECTORIZER_MODULE: 'none'
-      ENABLE_MODULES: 'text2vec-model2vec'
+      ENABLE_MODULES: 'text2vec-model2vec,reranker-dummy'
       MODEL2VEC_INFERENCE_API: 'http://model2vec:8080'
       CLUSTER_HOSTNAME: 'node1'
     depends_on:
