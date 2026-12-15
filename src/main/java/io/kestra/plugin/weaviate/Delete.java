@@ -13,7 +13,6 @@ import io.kestra.core.models.tasks.RunnableTask;
 import io.kestra.core.runners.RunContext;
 
 import io.swagger.v3.oas.annotations.media.Schema;
-import io.weaviate.client6.v1.api.WeaviateClient;
 import io.weaviate.client6.v1.api.collections.data.DeleteManyResponse;
 import io.weaviate.client6.v1.api.collections.query.Filter;
 import jakarta.validation.constraints.NotNull;
@@ -149,11 +148,8 @@ public class Delete extends WeaviateConnection implements RunnableTask<Delete.Ou
 
         var deleteFilter = resolveFilter(rObjectId, rFilter, rDeleteAll);
 
-        try (WeaviateClient client = connect(runContext)) {
-            var collection = client.collections.use(rClassName);
-            if (rTenant != null) {
-                collection = collection.withTenant(rTenant);
-            }
+        try (var client = connect(runContext)) {
+            var collection = collection(client, rClassName, rTenant);
 
             if (rObjectId != null) {
                 // The server answers 204 whether or not the object existed, so check first to report an accurate count.
