@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.TreeMap;
+import java.util.UUID;
 
 import io.kestra.core.exceptions.IllegalVariableEvaluationException;
 import io.kestra.core.http.HttpRequest;
@@ -25,6 +26,7 @@ import io.kestra.core.runners.RunContext;
 import io.weaviate.client6.v1.api.Authentication;
 import io.weaviate.client6.v1.api.WeaviateClient;
 import io.weaviate.client6.v1.api.WeaviateUnsupportedVersionException;
+import io.weaviate.client6.v1.api.collections.CollectionHandle;
 import lombok.*;
 import lombok.experimental.SuperBuilder;
 
@@ -84,9 +86,11 @@ public abstract class WeaviateConnection extends Task implements WeaviateConnect
         if (rProxy.isPresent()) {
             configuration.proxy(proxy);
         }
-        runContext.render(requestTimeout).as(Duration.class).ifPresent(timeout -> configuration.timeout(
-            TimeoutConfiguration.builder().connectTimeout(Property.ofValue(timeout)).readIdleTimeout(Property.ofValue(timeout)).build()
-        ));
+        runContext.render(requestTimeout).as(Duration.class).ifPresent(
+            timeout -> configuration.timeout(
+                TimeoutConfiguration.builder().connectTimeout(Property.ofValue(timeout)).readIdleTimeout(Property.ofValue(timeout)).build()
+            )
+        );
 
         try (var http = HttpClient.builder().runContext(runContext).configuration(configuration.build()).build()) {
             var response = http.request(request.build(), String.class);
@@ -101,6 +105,35 @@ public abstract class WeaviateConnection extends Task implements WeaviateConnect
 
     static String truncate(String text, int maxChars) {
         return text.length() <= maxChars ? text : text.substring(0, maxChars) + "... (" + (text.length() - maxChars) + " more characters)";
+    }
+
+    static CollectionHandle<Map<String, Object>> collection(WeaviateClient client, String className, String tenant) {
+        var collection = client.collections.use(className);
+        return tenant == null ? collection : collection.withTenant(tenant);
+    }
+
+    // The SDK concatenates ids into the REST path, so reject anything that is not a UUID before connecting.
+    static String requireUuid(String value, String field) {
+        try {
+            UUID.fromString(value);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("`%s` must be a UUID, got `%s`.".formatted(field, value), e);
+        }
+        return value;
+    }
+
+    // Unknown or unparseable versions count as too old, which is the safe answer for a feature gate.
+    static boolean atLeast(String version, int minor) {
+        if (version == null) {
+            return false;
+        }
+        var parts = version.replaceFirst("^v", "").split("[.-]");
+        try {
+            var major = Integer.parseInt(parts[0]);
+            return major > 1 || (major == 1 && parts.length > 1 && Integer.parseInt(parts[1]) >= minor);
+        } catch (NumberFormatException e) {
+            return false;
+        }
     }
 
     // The client holds a gRPC channel, so callers must close it.
@@ -172,14 +205,14 @@ public abstract class WeaviateConnection extends Task implements WeaviateConnect
             }
             var hint = rProxy.username() == null ? ""
                 : " The proxy most likely answered 407 Proxy Authentication Required: the REST client only reads proxy credentials from the worker JVM flags -Dhttp.proxyHost, -Dhttp.proxyPort, -Dhttp.proxyUser and -Dhttp.proxyPassword, which must match the task `proxy`.";
-            throw new IllegalStateException("Could not connect to Weaviate through the proxy " + rProxy.host() + ":" + rProxy.port() + ": " + e.getMessage() + "." + hint, e);
+            throw new IllegalStateException("Could not connect to Weaviate through the proxy %s:%s: %s.%s".formatted(rProxy.host(), rProxy.port(), e.getMessage(), hint), e);
         }
     }
 
     record ProxySettings(String host, int port, String username, String password) {
         @Override
         public String toString() {
-            return host + ":" + port;
+            return "%s:%s".formatted(host, port);
         }
     }
 
@@ -202,7 +235,7 @@ public abstract class WeaviateConnection extends Task implements WeaviateConnect
         }
         var rPort = runContext.render(proxy.getPort()).as(Integer.class).orElse(null);
         if (rPort == null || rPort < 1 || rPort > 65535) {
-            throw new IllegalArgumentException("`proxy.port` must be between 1 and 65535, got " + rPort + ".");
+            throw new IllegalArgumentException("`proxy.port` must be between 1 and 65535, got %s.".formatted(rPort));
         }
         var rUsername = runContext.render(proxy.getUsername()).as(String.class).filter(v -> !v.isEmpty()).orElse(null);
         var rPassword = runContext.render(proxy.getPassword()).as(String.class).filter(v -> !v.isEmpty()).orElse(null);

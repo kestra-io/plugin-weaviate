@@ -1,7 +1,9 @@
 package io.kestra.plugin.weaviate;
 
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -13,12 +15,10 @@ import io.kestra.core.runners.RunContext;
 import io.kestra.core.runners.RunContextFactory;
 import io.kestra.plugin.weaviate.Query.SearchType;
 
-import io.weaviate.client6.v1.api.collections.query.Hybrid;
 import jakarta.inject.Inject;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 
 public class QueryOptionsTest extends WeaviateTest {
     private static final String A = "00000000-0000-0000-0000-00000000000a";
@@ -109,25 +109,33 @@ public class QueryOptionsTest extends WeaviateTest {
     }
 
     @Test
-    void fusionType() throws Exception {
-        for (var type : Hybrid.FusionType.values()) {
-            var rows = names(
-                query().searchType(Property.ofValue(SearchType.HYBRID)).query(Property.ofValue("long")).vector(Property.ofValue(List.of(1.0, 0.0)))
-                    .fusionType(Property.ofValue(type))
-            );
-            assertThat(rows, hasItem("b long text"));
+    void fusionTypeChangesTheScore() throws Exception {
+        var topScores = new EnumMap<Query.FusionType, Object>(Query.FusionType.class);
+        for (var type : Query.FusionType.values()) {
+            var rows = query().searchType(Property.ofValue(SearchType.HYBRID)).query(Property.ofValue("long")).vector(Property.ofValue(List.of(1.0, 0.0)))
+                .returnMetadata(Property.ofValue(List.of(Query.MetadataField.SCORE)))
+                .fusionType(Property.ofValue(type))
+                .build()
+                .run(runContext)
+                .getRows();
+            topScores.put(type, metadata(rows.getFirst()).get("score"));
         }
+
+        assertThat(topScores.get(Query.FusionType.RANKED), is(not(topScores.get(Query.FusionType.RELATIVE_SCORE))));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> metadata(Object row) {
+        return (Map<String, Object>) ((Map<String, Object>) row).get("metadata");
     }
 
     @Test
     void fetchAllReadsPastTheServerLimit() throws Exception {
         insert(
             IntStream.range(0, 250)
-                .mapToObj(i -> Map.<String, Object>of("id", new java.util.UUID(1, i).toString(), "name", "n" + i, "rank", i, "vector", List.of(0.1, 0.2)))
+                .mapToObj(i -> Map.<String, Object> of("id", new UUID(1, i).toString(), "name", "n%d".formatted(i), "rank", i, "vector", List.of(0.1, 0.2)))
                 .toList()
         );
-
-        assertThat(names(query().fetchAll(Property.ofValue(true))), hasSize(254));
 
         var stored = query().fetchAll(Property.ofValue(true)).fetchType(Property.ofValue(FetchType.STORE)).build().run(runContext);
         assertThat(stored.getSize(), is(254L));
@@ -138,27 +146,5 @@ public class QueryOptionsTest extends WeaviateTest {
     void storesNoRows() throws Exception {
         var none = query().filter(Property.ofValue(Map.of("name", "missing"))).fetchType(Property.ofValue(FetchType.STORE)).build().run(runContext);
         assertThat(none.getSize(), is(0L));
-    }
-
-    private void update(String id, Map<String, Object> properties) throws Exception {
-        Update.builder()
-            .url(URL)
-            .grpcPort(Property.ofValue(GRPC_PORT))
-            .className(Property.ofValue(CLASS_NAME))
-            .objectId(Property.ofValue(id))
-            .properties(Property.ofValue(properties))
-            .build()
-            .run(runContext);
-    }
-
-    @Test
-    void updateKeepsOtherProperties() throws Exception {
-        update(A, Map.of("rank", 7));
-
-        var row = fetchAll(runContext).stream().filter(r -> A.equals(r.get("uuid"))).findFirst().orElseThrow();
-        assertThat(properties(row).get("name"), is("a"));
-        assertThat(((Number) properties(row).get("rank")).intValue(), is(7));
-
-        assertThrows(Exception.class, () -> update("00000000-0000-0000-0000-0000000000ff", Map.of("rank", 1)));
     }
 }

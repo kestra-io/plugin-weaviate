@@ -39,14 +39,14 @@ Classpath notes:
 - `io.kestra.plugin.weaviate.Delete`
 - `io.kestra.plugin.weaviate.Query`
 - `io.kestra.plugin.weaviate.ReferenceCreate`
-- `io.kestra.plugin.weaviate.Update`
 - `io.kestra.plugin.weaviate.SchemaCreate`
+- `io.kestra.plugin.weaviate.Update`
 
 Shared helpers:
 
-- `WeaviateConnection`: URL parsing (`Endpoint`), Weaviate Cloud detection, headers (incl. `X-Weaviate-Client-Integration`), version guard. Tasks must close the client (`try (WeaviateClient client = connect(runContext))`).
+- `WeaviateConnection`: URL parsing (`Endpoint`), Weaviate Cloud detection, headers (incl. `X-Weaviate-Client-Integration`), version guard, and `collection(client, className, tenant)` for the tenant-aware handle. Tasks must close the client (`try (var client = connect(runContext))`).
 - `WeaviateFilters` / `FilterCondition`: `filter` map and `filters` list to a v6 `Filter`. Dates are sent as RFC3339 text with seconds, because the v6 client's `OffsetDateTime.toString()` drops zero seconds and the server rejects it.
-- `WeaviateRows`: query results to `{uuid, properties, metadata, vector?, vectors?}` maps that serialize to JSON and ION.
+- `WeaviateRows`: query results to `{uuid, properties, metadata, vector?, vectors?, references?}` maps that serialize to JSON and ION.
 
 ### Project Structure
 

@@ -47,19 +47,19 @@ To reach Weaviate through an HTTP proxy, set `proxy` with `type: HTTP`, `address
 | `NEAR_VECTOR` | vector search on `vector` |
 | `NEAR_OBJECT` | objects similar to `objectId`, leaving that one out |
 
-Each result row is `{uuid, properties, metadata, vector?, vectors?, references?}`. Request metadata such as `DISTANCE` or `SCORE` with `returnMetadata`, and vectors with `includeVector` (add `targetVector` to return only that named vector, with any `searchType`). Request referenced objects with `returnReferences`; each is a row too. Control result handling with `fetchType` (default `STORE`).
+Each result row is `{uuid, properties, metadata, vector?, vectors?, references?}`. Request metadata such as `DISTANCE` or `SCORE` with `returnMetadata`, and vectors with `includeVector` (add `targetVector` to return only that named vector, with any `searchType`). Request referenced objects with `returnReferences`. Each one is a row too. Control result handling with `fetchType` (default `STORE`).
 
 These options narrow or order the results:
 
 - `sort`: orders `FETCH_OBJECTS` results by one or more properties.
-- `fetchAll`: returns every object in the collection, past the server's result limit, for `FETCH_OBJECTS` without filters. With `fetchType: STORE`, rows go to the file as they arrive.
+- `fetchAll`: returns every object in the collection, past the server's result limit, for `FETCH_OBJECTS` only. It cannot be combined with filters, `limit`, `offset` or `sort`, and it requires `fetchType: STORE`, so rows go to a file as they arrive.
 - `autolimit`: leaves out weak matches, by stopping after that many big jumps in score.
 - `fusionType`: how `HYBRID` combines keyword and vector scores.
 - `rerank`: reorders `NEAR_TEXT`, `NEAR_VECTOR` and `NEAR_OBJECT` results with the collection's reranker module.
 
-`Update` changes some properties of one object and keeps the others.
+`Update` changes some properties of one object and keeps the others. It requires `className`, `objectId` and `properties`, and takes an optional `tenant`. It fails if the object does not exist.
 
-`ReferenceCreate` links an object to others through a reference property, which the collection must define (see [Collections from JSON](#collections-from-json)).
+`ReferenceCreate` links an object to others through a reference property, which the collection must define (see [Collections from JSON](#collections-from-json)). It requires `className`, `objectId`, `property` and `targetIds`, and takes an optional `tenant`. It is not atomic: if a link fails, the links before it stay, and running the task again adds duplicate links.
 
 `Delete` removes objects from a collection: set `objectId` to delete one object, or filters to delete every match. Deleting all objects requires `deleteAll: true`. The task fails if Weaviate rejects any deletion, unless `failOnError` is false.
 
@@ -100,7 +100,7 @@ Special properties:
 
 `Query.diversity` picks varied results with MMR, for `HYBRID`, `NEAR_TEXT`, `NEAR_VECTOR` and `NEAR_OBJECT`. It chooses `diversity.limit` results out of the task's `limit` closest ones, so set `limit` higher.
 
-Both need a recent server: Weaviate 1.38 for `boost` and for `diversity` with `HYBRID`, and 1.37 for `diversity` with the others. Older servers ignore them.
+Both need a recent server: Weaviate 1.38 for `boost` and for `diversity` with `HYBRID`, and 1.37 for `diversity` with the others. `Query` fails before searching when the server is older.
 
 To learn more, see the Weaviate docs on [boost](https://docs.weaviate.io/weaviate/search/boost) and [diversity](https://docs.weaviate.io/weaviate/search/similarity).
 

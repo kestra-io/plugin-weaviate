@@ -218,6 +218,19 @@ public class BatchModesTest extends WeaviateTest {
         assertThat(BatchCreate.nextDynamicSize(1, 9_000_000_000L), is(1));
     }
 
+    @Test
+    public void atLeastComparesTheMinorVersion() {
+        assertThat(WeaviateConnection.atLeast("1.37.4", 38), is(false));
+        assertThat(WeaviateConnection.atLeast("1.37.4", 37), is(true));
+        assertThat(WeaviateConnection.atLeast("1.38.0", 38), is(true));
+        assertThat(WeaviateConnection.atLeast("v1.38.0-rc.1", 38), is(true));
+        assertThat(WeaviateConnection.atLeast("2.0", 38), is(true));
+        assertThat(WeaviateConnection.atLeast("1", 38), is(false));
+        assertThat(WeaviateConnection.atLeast(null, 38), is(false));
+        assertThat(WeaviateConnection.atLeast("unknown", 38), is(false));
+        assertThat(WeaviateConnection.atLeast("1.x.0", 38), is(false));
+    }
+
     private static int count(RunContext runContext) throws Exception {
         return query().limit(Property.ofValue(100)).build().run(runContext).getRows().size();
     }

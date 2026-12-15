@@ -239,11 +239,7 @@ public class BatchCreate extends WeaviateConnection implements RunnableTask<Batc
         var result = new Result();
 
         try (WeaviateClient client = connect(runContext)) {
-            var collection = client.collections.use(rClassName);
-            if (rTenant != null) {
-                collection = collection.withTenant(rTenant);
-            }
-            var target = collection;
+            var target = collection(client, rClassName, rTenant);
             var effectiveMode = rMode == BatchMode.AUTO ? autoMode(client, runContext.logger()) : rMode;
             if (rMode == BatchMode.SERVER_SIDE) {
                 requireServerSide(client);
@@ -329,17 +325,7 @@ public class BatchCreate extends WeaviateConnection implements RunnableTask<Batc
     }
 
     static boolean supportsServerSide(String version) {
-        if (version == null) {
-            return false;
-        }
-        var parts = version.replaceFirst("^v", "").split("[.-]");
-        try {
-            var major = Integer.parseInt(parts[0]);
-            var minor = parts.length > 1 ? Integer.parseInt(parts[1]) : 0;
-            return major > 1 || (major == 1 && minor >= 36);
-        } catch (NumberFormatException e) {
-            return false;
-        }
+        return atLeast(version, 36);
     }
 
     static void validate(BatchMode mode, int batchSize, int concurrentRequests, Integer objectsPerMinute) {

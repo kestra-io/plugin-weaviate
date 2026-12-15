@@ -11,7 +11,7 @@ import io.kestra.core.models.tasks.VoidOutput;
 import io.kestra.core.runners.RunContext;
 
 import io.swagger.v3.oas.annotations.media.Schema;
-import io.weaviate.client6.v1.api.WeaviateClient;
+import io.weaviate.client6.v1.api.WeaviateApiException;
 import jakarta.validation.constraints.NotNull;
 import lombok.*;
 import lombok.experimental.SuperBuilder;
@@ -23,7 +23,8 @@ import lombok.experimental.SuperBuilder;
 @NoArgsConstructor
 @Schema(
     title = "Update properties of a Weaviate object",
-    description = "Changes the given properties and keeps the others. To replace whole objects, use `BatchCreate` with `uuidKey`."
+    description = """
+        Changes the given properties and keeps the others. To replace whole objects, use `BatchCreate` with `uuidKey`."""
 )
 @Plugin(
     examples = {
@@ -51,38 +52,58 @@ import lombok.experimental.SuperBuilder;
     }
 )
 public class Update extends WeaviateConnection implements RunnableTask<VoidOutput> {
-    @Schema(title = "Collection (class) of the object")
+    @Schema(
+        title = "Collection (class) of the object",
+        description = """
+            Name of the collection that holds the object."""
+    )
     @NotNull
     @PluginProperty(group = "main")
     private Property<String> className;
 
-    @Schema(title = "ID of the object to update")
+    @Schema(
+        title = "ID of the object to update",
+        description = """
+            UUID of the object."""
+    )
     @NotNull
     @PluginProperty(group = "main")
     private Property<String> objectId;
 
-    @Schema(title = "Properties to change", description = "Map of property to new value.")
+    @Schema(
+        title = "Properties to change",
+        description = """
+            Map of property to new value. Null values are ignored."""
+    )
     @NotNull
     @PluginProperty(group = "main")
     private Property<Map<String, Object>> properties;
 
-    @Schema(title = "Tenant", description = "Tenant of the object, for multi-tenant collections.")
+    @Schema(
+        title = "Tenant",
+        description = """
+            Tenant of the object, for multi-tenant collections."""
+    )
     @PluginProperty(group = "advanced")
     private Property<String> tenant;
 
     @Override
     public VoidOutput run(RunContext runContext) throws Exception {
         var rClassName = runContext.render(className).as(String.class).orElseThrow(() -> new IllegalArgumentException("`className` is required."));
-        var rObjectId = runContext.render(objectId).as(String.class).orElseThrow(() -> new IllegalArgumentException("`objectId` is required."));
+        var rObjectId = requireUuid(runContext.render(objectId).as(String.class).orElseThrow(() -> new IllegalArgumentException("`objectId` is required.")), "objectId");
         var rProperties = BatchCreate.convertProperties(runContext.render(properties).asMap(String.class, Object.class));
+        if (rProperties.isEmpty()) {
+            throw new IllegalArgumentException("`properties` is empty or only has null values: pass at least one property to change.");
+        }
         var rTenant = runContext.render(tenant).as(String.class).orElse(null);
 
-        try (WeaviateClient client = connect(runContext)) {
-            var collection = client.collections.use(rClassName);
-            if (rTenant != null) {
-                collection = collection.withTenant(rTenant);
+        try (var client = connect(runContext)) {
+            collection(client, rClassName, rTenant).data.update(rObjectId, u -> u.properties(rProperties));
+        } catch (WeaviateApiException e) {
+            if (!Integer.valueOf(404).equals(e.httpStatusCode())) {
+                throw e;
             }
-            collection.data.update(rObjectId, u -> u.properties(rProperties));
+            throw new IllegalArgumentException("No object `%s` in collection `%s`. Check `objectId`, `className` and `tenant`.".formatted(rObjectId, rClassName), e);
         }
         return null;
     }

@@ -21,14 +21,14 @@ public class BoostDiversityTest extends WeaviateTest {
     @Inject
     private RunContextFactory runContextFactory;
 
-    /** Closest to [1, 0, 0] first: old, its near-duplicate, popular, then recent. */
+    // Closest to [1, 0, 0] first: old, its near-duplicate, popular, then recent.
     private RunContext seed() throws Exception {
         createSelfProvidedCollection(
             io.weaviate.client6.v1.api.collections.Property.text("name"),
             io.weaviate.client6.v1.api.collections.Property.integer("views"),
             io.weaviate.client6.v1.api.collections.Property.date("published")
         );
-        RunContext runContext = runContextFactory.of(Map.of("weight", 1));
+        var runContext = runContextFactory.of(Map.of("weight", 1));
         batchCreate()
             .vectorKey(Property.ofValue("vector"))
             .objects(
@@ -57,12 +57,12 @@ public class BoostDiversityTest extends WeaviateTest {
     }
 
     private static Property<BoostOptions> boost(String condition) {
-        return Property.ofExpression("{\"weight\": \"{{ weight }}\", \"conditions\": [" + condition + "]}");
+        return Property.ofExpression("{\"weight\": \"{{ weight }}\", \"conditions\": [%s]}".formatted(condition));
     }
 
     @Test
     void boostTypes() throws Exception {
-        RunContext runContext = seed();
+        var runContext = seed();
         assertThat(names(search().build(), runContext), contains("old", "duplicate", "popular", "recent"));
 
         var first = Map.of(
@@ -75,23 +75,23 @@ public class BoostDiversityTest extends WeaviateTest {
         }
 
         var filter = "\"type\": \"FILTER\", \"filter\": {\"property\": \"views\", \"operator\": \"EQUAL\", \"value\": 3}";
-        assertThat(names(search().boost(boost("{" + filter + "}")).build(), runContext).getFirst(), is("recent"));
-        assertThat(names(search().boost(boost("{" + filter + ", \"weight\": -1}")).build(), runContext).getLast(), is("recent"));
+        assertThat(names(search().boost(boost("{%s}".formatted(filter))).build(), runContext).getFirst(), is("recent"));
+        assertThat(names(search().boost(boost("{%s, \"weight\": -1}".formatted(filter))).build(), runContext).getLast(), is("recent"));
     }
 
     @Test
     void conditionWeights() throws Exception {
-        RunContext runContext = seed();
+        var runContext = seed();
         var recent = "{\"type\": \"TIME_DECAY\", \"property\": \"published\", \"origin\": \"2024-01-01T00:00:00Z\", \"scale\": \"30d\", \"weight\": %s}";
         var popular = "{\"type\": \"PROPERTY_VALUE\", \"property\": \"views\", \"weight\": %s}";
 
-        assertThat(names(search().boost(boost(recent.formatted(5) + "," + popular.formatted(1))).build(), runContext).getFirst(), is("recent"));
-        assertThat(names(search().boost(boost(recent.formatted(1) + "," + popular.formatted(5))).build(), runContext).getFirst(), is("popular"));
+        assertThat(names(search().boost(boost("%s,%s".formatted(recent.formatted(5), popular.formatted(1)))).build(), runContext).getFirst(), is("recent"));
+        assertThat(names(search().boost(boost("%s,%s".formatted(recent.formatted(1), popular.formatted(5)))).build(), runContext).getFirst(), is("popular"));
     }
 
     @Test
     void diversityLeavesOutNearDuplicates() throws Exception {
-        RunContext runContext = seed();
+        var runContext = seed();
 
         var varied = DiversityOptions.builder().limit(3).balance(0.3).build();
         assertThat(names(search().diversity(Property.ofValue(varied)).build(), runContext), containsInAnyOrder("old", "popular", "recent"));
@@ -103,7 +103,10 @@ public class BoostDiversityTest extends WeaviateTest {
     @Test
     void invalidBoost() throws Exception {
         var invalid = Map.of(
-            "{}", "`boost.conditions` needs at least one",
+            "{}", "`boost.conditions` must have between 1 and 20 conditions, got 0",
+            "{\"depth\": 0, \"conditions\": [{\"type\": \"PROPERTY_VALUE\", \"property\": \"a\"}]}", "`boost.depth` must be at least 1, got 0",
+            "{\"conditions\": [%s{\"type\": \"PROPERTY_VALUE\", \"property\": \"a\"}]}".formatted("{\"type\": \"PROPERTY_VALUE\", \"property\": \"a\"},".repeat(20)),
+            "`boost.conditions` must have between 1 and 20 conditions, got 21",
             "{\"weight\": 2, \"conditions\": [{\"type\": \"PROPERTY_VALUE\", \"property\": \"a\"}]}", "`boost.weight` must be between",
             "{\"conditions\": [{\"property\": \"a\"}]}", "`type` is required",
             "{\"conditions\": [{\"type\": \"TIME_DECAY\", \"property\": \"a\"}]}", "`scale` is required for boost type TIME_DECAY",

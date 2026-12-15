@@ -32,7 +32,7 @@ final class WeaviateRows {
         }
 
         if (object.references() != null && !object.references().isEmpty()) {
-            Map<String, Object> references = new LinkedHashMap<>();
+            var references = new LinkedHashMap<String, Object>();
             object.references().forEach((name, targets) -> references.put(name, targets.stream().map(target -> toRow(target.asWeaviateObject())).toList()));
             row.put("references", references);
         }

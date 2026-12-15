@@ -5,6 +5,7 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
+import io.kestra.core.models.executions.metrics.Counter;
 import io.kestra.core.models.property.Property;
 import io.kestra.core.runners.RunContext;
 import io.kestra.core.runners.RunContextFactory;
@@ -25,16 +26,34 @@ public class ReferenceCreateTest extends WeaviateTest {
     @Inject
     private RunContextFactory runContextFactory;
 
-    private static void link(RunContext runContext, String from, String... to) throws Exception {
-        ReferenceCreate.builder()
+    private RunContext seed() throws Exception {
+        createCollection(
+            c -> c
+                .properties(io.weaviate.client6.v1.api.collections.Property.text("name"))
+                .references(ReferenceProperty.to("links", CLASS_NAME))
+                .vectorConfig(VectorConfig.selfProvided())
+        );
+        var runContext = runContextFactory.of();
+        batchCreate()
+            .uuidKey(Property.ofValue("id"))
+            .objects(List.of(Map.of("id", A, "name", "a"), Map.of("id", B, "name", "b"), Map.of("id", C, "name", "c")))
+            .build()
+            .run(runContext);
+        return runContext;
+    }
+
+    private static ReferenceCreate.ReferenceCreateBuilder<?, ?> referenceCreate(String from, String property, List<String> to) {
+        return ReferenceCreate.builder()
             .url(URL)
             .grpcPort(Property.ofValue(GRPC_PORT))
             .className(Property.ofValue(CLASS_NAME))
             .objectId(Property.ofValue(from))
-            .property(Property.ofValue("links"))
-            .targetIds(Property.ofValue(List.of(to)))
-            .build()
-            .run(runContext);
+            .property(Property.ofValue(property))
+            .targetIds(Property.ofValue(to));
+    }
+
+    private static void link(RunContext runContext, String from, String... to) throws Exception {
+        referenceCreate(from, "links", List.of(to)).build().run(runContext);
     }
 
     @SuppressWarnings("unchecked")
@@ -45,30 +64,69 @@ public class ReferenceCreateTest extends WeaviateTest {
             .build()
             .run(runContext).getRows().getFirst();
         var linked = ((Map<String, List<Map<String, Object>>>) row.get("references")).get("links");
-        return linked.stream().map(r -> r.get("uuid") + " " + properties(r).get("name")).toList();
+        return linked.stream().map(r -> "%s %s".formatted(r.get("uuid"), properties(r).get("name"))).toList();
+    }
+
+    private static double referencesMetric(RunContext runContext) {
+        return runContext.metrics().stream().filter(m -> "references".equals(m.getName())).mapToDouble(m -> ((Counter) m).getValue()).sum();
     }
 
     @Test
     void addsReferencesThatQueryReturns() throws Exception {
-        createCollection(
-            c -> c
-                .properties(io.weaviate.client6.v1.api.collections.Property.text("name"))
-                .references(ReferenceProperty.to("links", CLASS_NAME))
-                .vectorConfig(VectorConfig.selfProvided())
-        );
-        RunContext runContext = runContextFactory.of();
-        batchCreate()
-            .uuidKey(Property.ofValue("id"))
-            .objects(List.of(Map.of("id", A, "name", "a"), Map.of("id", B, "name", "b"), Map.of("id", C, "name", "c")))
-            .build()
-            .run(runContext);
+        var runContext = seed();
 
         link(runContext, C, B);
-        assertThat(links(runContext), contains(B + " b"));
+        assertThat(links(runContext), contains("%s b".formatted(B)));
 
         link(runContext, C, A, B);
-        assertThat(links(runContext), contains(B + " b", A + " a", B + " b"));
+        assertThat(links(runContext), contains("%s b".formatted(B), "%s a".formatted(A), "%s b".formatted(B)));
+        assertThat(referencesMetric(runContext), is(3.0));
+    }
 
-        assertThrows(Exception.class, () -> link(runContext, "00000000-0000-0000-0000-0000000000ff", A));
+    @Test
+    void failsOnUnknownSourceObject() throws Exception {
+        var runContext = seed();
+
+        var e = assertThrows(IllegalStateException.class, () -> link(runContext, "00000000-0000-0000-0000-0000000000ff", A));
+        assertThat(e.getMessage(), startsWith("Linked 0 of 1 targets, then Weaviate rejected `%s`".formatted(A)));
+    }
+
+    @Test
+    void failsOnInvalidIds() throws Exception {
+        var runContext = seed();
+
+        var objectId = assertThrows(IllegalArgumentException.class, () -> link(runContext, "../schema", A));
+        assertThat(objectId.getMessage(), is("`objectId` must be a UUID, got `../schema`."));
+
+        var targetId = assertThrows(IllegalArgumentException.class, () -> link(runContext, C, B, "not-a-uuid"));
+        assertThat(targetId.getMessage(), is("`targetIds` must be a UUID, got `not-a-uuid`."));
+        assertThat(referencesMetric(runContext), is(0.0));
+    }
+
+    @Test
+    void failsOnEmptyTargetIds() throws Exception {
+        var runContext = seed();
+
+        var e = assertThrows(IllegalArgumentException.class, () -> link(runContext, C));
+        assertThat(e.getMessage(), containsString("`targetIds` must contain at least one ID"));
+    }
+
+    @Test
+    void failsOnNonReferenceProperty() throws Exception {
+        var runContext = seed();
+
+        var e = assertThrows(IllegalStateException.class, () -> referenceCreate(A, "name", List.of(B)).build().run(runContext));
+        assertThat(e.getMessage(), startsWith("Linked 0 of 1 targets, then Weaviate rejected `%s`".formatted(B)));
+    }
+
+    @Test
+    void keepsLinksAddedBeforeAFailure() throws Exception {
+        var runContext = seed();
+
+        var dangling = "00000000-0000-0000-0000-0000000000ee";
+        var e = assertThrows(IllegalStateException.class, () -> link(runContext, C, B, dangling, A));
+        assertThat(e.getMessage(), startsWith("Linked 1 of 3 targets, then Weaviate rejected `%s`".formatted(dangling)));
+        assertThat(links(runContext), contains("%s b".formatted(B)));
+        assertThat(referencesMetric(runContext), is(1.0));
     }
 }

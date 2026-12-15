@@ -11,10 +11,18 @@ import lombok.extern.jackson.Jacksonized;
 @Jacksonized
 @Schema(title = "Sort order")
 public class SortOptions {
-    @Schema(title = "Property to sort by", description = "Also `_id`, `_creationTimeUnix` or `_lastUpdateTimeUnix`.")
+    @Schema(
+        title = "Property to sort by",
+        description = """
+            Also `_id`, `_creationTimeUnix` or `_lastUpdateTimeUnix`."""
+    )
     String property;
 
-    @Schema(title = "Direction", description = "ASC (default) or DESC.")
+    @Schema(
+        title = "Direction",
+        description = """
+            ASC (default) or DESC."""
+    )
     Order order;
 
     SortBy toSortBy() {

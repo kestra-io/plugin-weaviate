@@ -9,12 +9,24 @@ import lombok.extern.jackson.Jacksonized;
 @Value
 @Builder
 @Jacksonized
-@Schema(title = "Rerank", description = "Reorders the results with the collection's reranker module.")
+@Schema(
+    title = "Rerank",
+    description = """
+        Reorders the results with the collection's reranker module."""
+)
 public class RerankOptions {
-    @Schema(title = "Property to compare with the query", description = "Required.")
+    @Schema(
+        title = "Property to compare with the query",
+        description = """
+            Required."""
+    )
     String property;
 
-    @Schema(title = "Text to rank by", description = "Defaults to the task's `query` for NEAR_TEXT. Required for NEAR_VECTOR and NEAR_OBJECT.")
+    @Schema(
+        title = "Text to rank by",
+        description = """
+            Defaults to the task's `query` for NEAR_TEXT. Required for NEAR_VECTOR and NEAR_OBJECT."""
+    )
     String query;
 
     Rerank toRerank(String searchText) {

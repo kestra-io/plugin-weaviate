@@ -7,6 +7,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import io.kestra.core.models.tasks.common.FetchType;
 import io.kestra.plugin.weaviate.Query.SearchType;
 
 import io.weaviate.client6.v1.api.collections.query.Boost;
@@ -75,7 +76,10 @@ class QueryValidationTest {
             arguments(search(SearchType.FETCH_OBJECTS).boost(Boost.timeDecay("seen", "30d")), "`boost` is not supported for searchType FETCH_OBJECTS"),
             arguments(search(SearchType.BM25).query("q").diversity(DiversityOptions.builder().limit(1).build()), "`diversity` is not supported for searchType BM25"),
             arguments(search(SearchType.NEAR_TEXT).query("q").diversity(DiversityOptions.builder().build()), "`diversity.limit` is required"),
-            arguments(search(SearchType.NEAR_TEXT).query("q").limit(5).diversity(DiversityOptions.builder().limit(6).build()), "`diversity.limit` is required"),
+            arguments(
+                search(SearchType.NEAR_TEXT).query("q").limit(5).diversity(DiversityOptions.builder().limit(6).build()), "`diversity.limit` must not exceed the task's `limit` (5), got 6"
+            ),
+            arguments(search(SearchType.NEAR_TEXT).query("q").diversity(DiversityOptions.builder().limit(0).build()), "`diversity.limit` must be at least 1, got 0"),
             arguments(search(SearchType.NEAR_TEXT).query("q").diversity(DiversityOptions.builder().limit(1).balance(2.0).build()), "`diversity.balance` must be between"),
             arguments(search(SearchType.NEAR_OBJECT), "`objectId` is required for searchType NEAR_OBJECT"),
             arguments(search(SearchType.BM25).query("q").objectId("x"), "`objectId` is not supported"),
@@ -83,6 +87,7 @@ class QueryValidationTest {
             arguments(search(SearchType.BM25).query("q").sort(List.of(SortBy.uuid())), "`sort` is not supported"),
             arguments(search(SearchType.FETCH_OBJECTS).fetchAll(true).filter(Filter.uuid().eq("x")), "`fetchAll` cannot be used with"),
             arguments(search(SearchType.FETCH_OBJECTS).fetchAll(true).limit(5), "`fetchAll` cannot be used with"),
+            arguments(search(SearchType.FETCH_OBJECTS).fetchAll(true).fetchType(FetchType.FETCH), "`fetchAll` requires `fetchType: STORE`"),
             arguments(search(SearchType.FETCH_OBJECTS).autolimit(1), "`autolimit` is not supported"),
             arguments(search(SearchType.BM25).query("q").fusionType(Hybrid.FusionType.RANKED), "`fusionType` is not supported"),
             arguments(search(SearchType.HYBRID).query("q").rerank(RerankOptions.builder().property("a").build()), "`rerank` is not supported"),
