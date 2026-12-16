@@ -65,7 +65,7 @@ dependencies {
     compileOnly group: "io.kestra", name: "core", version: kestraVersion
 
     // libs included in the final jar
-    implementation group: 'io.weaviate', name: 'client6', version: '6.3.2'
+    implementation group: 'io.weaviate', name: 'client6', version: '6.3.3'
 }
 
 
