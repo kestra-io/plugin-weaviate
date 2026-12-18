@@ -4,5 +4,4 @@ title: "Weaviate"
 description: "Tasks that manage and query vectors in Weaviate."
 body: "Provide Weaviate endpoint and API key to create collections, batch import objects with vectors, run BM25, hybrid, near-text and near-vector searches with filters, and delete objects, enabling vector search inside workflows. Requires Weaviate 1.32 or later."
 videos: []
-createdBy: "Kestra Core Team"
-managedBy: "Kestra Core Team"
+partner: "Weaviate"
